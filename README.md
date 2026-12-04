@@ -33,27 +33,33 @@ Full report: [`docs/v2_model_report.md`](docs/v2_model_report.md) · all experim
 
 ## Repository layout
 
+One folder per part of the system; each has its own README.
+
 ```
-src/                         ← model v2 pipeline
-  retinograde_inference.py   inference API (RetinoGrade class; preprocess_rgb = the frozen preprocessing contract)
-  data/aptos_v2.py           v2 data access, augmentation, batched prediction
-  training/train.py          trainer (5-class model, folds, seeds, 384px, APTOS + EyePACS, full-pool final model)
-  training/predict.py        re-scoring saved models
-  evaluation/                metrics (QWK, sensitivity/specificity, AUC, bootstrap CIs) + one script per experiment
-  explain/gradcam.py         Grad-CAM for the nested EfficientNet, lesion-overlap validation
-  model_io.py                how to load trained models safely
-tests/                       local tests (no TensorFlow needed)
-kaggle/                      private Kaggle jobs: make_kernel.py + kernels/ (data build, training, scoring, final test)
-notebooks/
-  colab_final_model.ipynb    how the final v2 model was trained
-  exploration/               the team's exploration notebooks (APTOS preparation + experiments, EyePACS 2015 audit)
-docs/                        v2 report, experiment log, frozen config, test results, proposal
-data/  models/               where the data and the models live (nothing is stored in the repo)
-notion/                      task-board export
-archive/                     v1 (model file, scripts, Stage 1 notebook) and old plans; not used by v2
+DR_Classification/          the grading model (grade 0-4)                       → README.md
+  retinograde_inference.py    load the model, prepare a photo (preprocess_rgb), predict, decision rules
+  data/aptos_v2.py            reading the prepared training images, augmentation
+  training/train.py           the final model's training recipe (384 px, APTOS + EyePACS)
+  evaluation/                 metrics (QWK, sensitivity, AUC, CIs), the one-time test, thresholds, calibration
+  model_io.py                 how to load a trained model safely
+Quality_Gate/               the image-quality model (Good / Usable / Reject)    → README.md
+Explainability/             Grad-CAM heatmaps and their check against IDRiD lesion masks → README.md
+Backend_API/                FastAPI: runs both models for one photo (API.py, pipeline.py, review.py) → README.md
+Streamlit_App/              the web page that shows the API's answer           → README.md
+models/                     the two model files the app needs
+Notebooks/                  DR_Training / DR_Testing: training and test results with charts;
+                            the team's exploration notebooks; the Colab run of the final model
+experiments/                one-off analyses behind docs/experiments.md (history, kept unchanged)
+kaggle/                     private Kaggle GPU/CPU jobs (data build, training, final test)
+tests/                      automatic tests (python -m pytest)
+docs/                       v2 report, experiment log, frozen settings, test results, component pages
+data/  notion/              where the datasets live (not in the repo); task-board export
+archive/                    v1 (two-model cascade) and old plans; not used by v2
 ```
 
-`src/` is the reproducible pipeline that produced model v2. `notebooks/exploration/` documents how the team got there, and `archive/` keeps v1 for reference.
+How one photo flows through the system:
+`Streamlit_App` → `Backend_API` → `Quality_Gate` (is the photo good enough?) → `DR_Classification` (grade and flags)
+→ `Explainability` (heatmap) → back to the page.
 
 ## Links
 
@@ -70,7 +76,7 @@ cd Diabetic-Retinopathy-Project
 python -m venv .venv
 # Windows: .venv\Scripts\activate      Linux/macOS: source .venv/bin/activate
 pip install -r requirements-local.txt
-python -m pytest              # 84 tests, all synthetic data (19 more run where TensorFlow and the model files are present)
+python -m pytest              # 83 tests, all synthetic data (32 more run where TensorFlow and FastAPI are installed)
 ```
 
 Training and evaluation run on **Kaggle** (private jobs), not on a laptop. See [`kaggle/README.md`](kaggle/README.md). `requirements.txt` pins the Kaggle environment (TensorFlow 2.21.0 / Keras 3.13.2), which the saved models need.
@@ -78,23 +84,23 @@ Training and evaluation run on **Kaggle** (private jobs), not on a laptop. See [
 Re-create the analysis tables from downloaded results (CPU, seconds):
 
 ```bash
-python src/evaluation/report.py --runs kaggle/runs          # results block in docs/experiments.md
-python src/evaluation/final_test.py --preds kaggle/runs/rg-final-test-cpu/final_test_preds.npz
+python DR_Classification/evaluation/report.py --runs kaggle/runs          # results block in docs/experiments.md
+DR_Classification/evaluation/final_test.ipynb (run all cells)
 ```
 
 ## Demo app (CPU)
 
 ```bash
-pip install -r requirements-app.txt              # TensorFlow 2.21 + Streamlit (Python 3.11-3.13)
-set RG_MODEL=models\B_full_s42_384_mix_model.keras
-set RG_QUALITY_MODEL=models\quality_b0_224.keras
-streamlit run app/streamlit_app.py               # localhost only
+pip install -r requirements-app.txt              # TensorFlow 2.21 + FastAPI + Streamlit (Python 3.11-3.13)
+# both model files come with the clone (models/), then, from the project folder:
+uvicorn Backend_API.API:app --host 127.0.0.1 --port 8000     # terminal 1: the API (the only place the models run)
+streamlit run Streamlit_App/streamlit_app.py               # terminal 2: the page, localhost only
 ```
-Model files are not in the repository; [`models/README.md`](models/README.md) says where they are. Details: [`docs/components/app.md`](docs/components/app.md). Components: [inference](docs/components/inference.md) · [Grad-CAM](docs/components/gradcam.md) · [quality gate](docs/components/quality_gate.md) · [calibration & review](docs/components/calibration_review.md).
+The two model files the app needs are in [`models/`](models/README.md). Details: [`docs/components/app.md`](docs/components/app.md) and [`docs/components/api.md`](docs/components/api.md). Components: [inference](docs/components/inference.md) · [Grad-CAM](docs/components/gradcam.md) · [quality gate](docs/components/quality_gate.md) · [calibration & review](docs/components/calibration_review.md).
 
 ## Data and rules
 
-- **Nothing in this repo contains images, datasets or model files.** APTOS 2019 and EyePACS are Kaggle competition data (non-commercial, **no redistribution**). They are used only inside private Kaggle jobs. See [`data/README.md`](data/README.md).
+- **Nothing in this repo contains images or datasets.** The only model files are the two the app needs (`models/`) and the archived v1 file. APTOS 2019 and EyePACS are Kaggle competition data (non-commercial, **no redistribution**). They are used only inside private Kaggle jobs. See [`data/README.md`](data/README.md).
 - Models live as private Kaggle outputs / datasets ([`models/README.md`](models/README.md)).
 - Never commit credentials. The Kaggle token stays in `~/.kaggle/`; for Colab it is typed at runtime and deleted.
 
@@ -108,7 +114,7 @@ Model files are not in the repository; [`models/README.md`](models/README.md) sa
 | M4 MLflow, Streamlit, monitoring | **Streamlit demo app done** (headless-tested) · MLflow, monitoring not started |
 | M5 Documentation and presentation | in progress |
 
-Note: `src/retinograde_inference.py` runs model **v2** at 384px with the same output keys as v1 ([`docs/components/inference.md`](docs/components/inference.md)). Live status: [`docs/PROGRESS.md`](docs/PROGRESS.md).
+Note: `DR_Classification/retinograde_inference.py` runs model **v2** at 384px with the same output keys as v1 ([`docs/components/inference.md`](docs/components/inference.md)). Live status: [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 ## Team
 
